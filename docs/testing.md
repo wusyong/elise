@@ -123,6 +123,7 @@ python3 tla/unified/check.py [--mutation NAME]                  # 和 JS engine 
 - **scavenge 只走用過的頁的 weak 和 ephemeron 的 slot set**（`heap/young.rs` 的 `update_weak`）：改成走整張表（16384 頁）結果一樣，只是每次 scavenge 多約 30 µs，存活率低的重播的 GC 時間變成 20 倍（2026-10-26 的量測抓到）。要守的話數 `update_weak` 看了幾頁的 slot set，應該不超過用過的頁數。
 - **marker 只記下要清的 weak 格子**（`heap/concurrent.rs`）：只記目標是 old、掃的時候還沒標的（cppgc 的 `RegisterWeakReferenceIfNeeded` 同樣過濾），不記指向標過的和 young 的。拿掉過濾結果一樣（收尾時照樣再看一次目標，young 的不清），只是清單變長、收尾多看一些格子。要守的話數記下的格子，有 weak 欄位的物件指向活物件時應該是 0。
 - **sweep 不碰沒有 finalizer 的死物件**：sweep 只讀頁旁邊的 bitmap，有 finalizer 的死物件才讀它。改成讀每個死物件的 header 結果一樣，只是碰到全部的垃圾。要數：sweep 讀了幾個物件（debug build 填毒值的不算）。
+- **derive 產生的 `__init` 在配置的地方 inline**（`elise-derive` 的 `#[inline(always)]`）：拿掉時結果一樣，只是呼叫的人給的常數欄位（`None`、0）先寫進 stack 上的 init struct、再由 `__init` 一欄一欄讀回來寫進 heap，每個 `Member` 的欄位多一次「是不是 `None`」的分支。2026-11-15 在 machopo 量到：建一個 13 個欄位的節點 166 條指令變 105 條，其中分兩半寫、整格讀的一次 store forwarding 衝突消失；測試的 binary 沒有變大。要守的話在 machopo 的 `bench.py calls` 看 `createElement` 的指令數。
 - **沒有 nursery 的 heap 不查 site 的編號**（`Mutation::alloc_in`、`alloc_beside` 在 `has_no_nursery` 時直接用 0）：照樣查時結果一樣（快路不看 site，header 裡 site 的編號也寫 0），只多一次 atomic 的讀（`Site::index`）。要守的話數 `Site::index` 的呼叫。
 
 ### 等價、不用處理的 mutation

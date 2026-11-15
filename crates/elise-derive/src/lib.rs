@@ -122,8 +122,12 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
         unsafe impl ::elise::GcObject for #name {
             type Init<'gc> = #init<'gc>;
 
-            // The parameters' names a field can't have (a field's binding
-            // would shadow them).
+            // Inlined where the object is allocated: what a caller gives
+            // as constants (a `None`, a zero) is written as such, with no
+            // init struct built on the stack to be read back a field at a
+            // time. The parameters' names a field can't have (a field's
+            // binding would shadow them).
+            #[inline(always)]
             fn __init<'gc>(__gc_init: #init<'gc>, __gc_slot: ::elise::InitSlot<'_, 'gc, Self>) {
                 let #init { #( #names, )* } = __gc_init;
                 #( __gc_slot.field::<#types>(::core::mem::offset_of!(#name, #names), #names); )*
