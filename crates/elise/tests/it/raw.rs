@@ -1024,6 +1024,9 @@ fn a_scavenge_given_roots_moves_what_they_hold() {
             assert_eq!(i31_in(raw::from_bits(cx, i31)).get_u32(), 7);
         }
     });
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// A full GC given the frames' roots marks from them: what they reach
@@ -1044,6 +1047,9 @@ fn a_full_gc_given_roots_keeps_what_they_reach() {
     assert_eq!(value_of(&mut heap, slots[1]), 1);
     let b = edge_of(&heap, slots[1], 4);
     assert_eq!(value_of(&mut heap, b), 2);
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// A concurrent marking starts and finishes only where the frames' roots
@@ -1090,6 +1096,9 @@ fn a_marking_inside_frames_starts_and_ends_given_roots() {
     assert!(!heap.is_marking());
     assert!(heap.stats().last_gc.concurrent);
     assert_eq!(value_of(&mut heap, slots[0]), 26);
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// An allocation through bits never GCs: it fails as a GC is due, which a
@@ -1130,6 +1139,9 @@ fn an_allocation_through_bits_fails_as_a_gc_is_due() {
         "all but the last, old"
     );
     raw::alloc_array_bits(&mut heap, ty[0], FILLER_WORDS).unwrap();
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// Under `stress`, where a GC is due at every safepoint, an allocation
@@ -1166,6 +1178,9 @@ fn an_allocation_through_bits_after_a_gc_doesnt_wait_for_another() {
         let length = unsafe { raw::data(object_of(cx, slots[0])).cast::<u32>().read() };
         assert_eq!(length, 4);
     });
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// The write barrier through bits: an old object's edge set to a young
@@ -1186,22 +1201,52 @@ fn the_write_barrier_through_bits_records_an_old_objects_edge() {
     assert_eq!(heap.stats().last_scavenge.survived_objects, 1);
     let young = edge_of(&heap, slots[0], 0);
     assert_eq!(value_of(&mut heap, young), 2);
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
+/// A full GC and a scavenge inside frames panic, before they touch the
+/// heap: the frames hold roots, which they aren't given. Caught, so that
+/// the heap drops outside the frames (inside them, it leaks).
 #[test]
-#[should_panic = "an engine's frames hold roots"]
 fn a_full_gc_inside_frames_needs_their_roots() {
     let mut heap = Heap::new(crate::verified());
     heap.enter_frames();
-    heap.collect();
+    let message = panic_message(|| heap.collect());
+    assert!(
+        message.starts_with("an engine's frames hold roots"),
+        "{message}"
+    );
+    // SAFETY: no frames of an engine hold bits.
+    unsafe { heap.leave_frames() };
 }
 
 #[test]
-#[should_panic = "an engine's frames hold roots"]
 fn a_scavenge_inside_frames_needs_their_roots() {
     let mut heap = Heap::new(crate::verified());
     heap.enter_frames();
-    heap.scavenge();
+    let message = panic_message(|| heap.scavenge());
+    assert!(
+        message.starts_with("an engine's frames hold roots"),
+        "{message}"
+    );
+    // SAFETY: no frames of an engine hold bits.
+    unsafe { heap.leave_frames() };
+}
+
+/// The message `f` panics with.
+fn panic_message(f: impl FnOnce()) -> String {
+    let payload = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).expect_err("a panic");
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| {
+            payload
+                .downcast_ref::<&str>()
+                .map(|message| (*message).to_owned())
+        })
+        .expect("a message")
 }
 
 #[test]
@@ -1412,6 +1457,9 @@ fn a_gc_given_roots_reads_a_roots_sources_too() {
     assert_eq!(heap.stats().last_gc.marked_objects, 3);
     assert_eq!(value_of(&mut heap, slots[0]), 4);
     assert_eq!(held_values(&mut heap, &held), (1, 2));
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// With a busy roots source, a GC given the frames' roots runs none: the
@@ -1434,6 +1482,9 @@ fn a_busy_roots_source_lets_an_allocation_through_bits_go_on() {
     unsafe { heap.safepoint_with_roots(give(&mut [])) };
     assert_eq!((heap.stats().scavenges, heap.stats().gcs), (0, 0));
     raw::alloc_bits(&mut heap, ty[0]).unwrap();
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 #[test]
@@ -1513,6 +1564,9 @@ fn an_objects_bytes_and_id_through_bits_on_a_heap() {
     // SAFETY: none.
     unsafe { heap.collect_with_roots(give(&mut [])) };
     assert!(!raw::id_lives_in(&mut heap, id), "dead");
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// The generational barrier's slow path on a `Heap`, as generated code
@@ -1542,6 +1596,9 @@ fn remember_in_keeps_a_young_object_an_old_edge_was_written_without_the_barrier(
     let moved = edge_of(&heap, slots[0], 4);
     assert_ne!(moved, young, "moved, the edge updated");
     assert_eq!(value_of(&mut heap, moved), 2);
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// The marking barrier's slow path on a `Heap`, as generated code calls
@@ -1598,11 +1655,18 @@ fn satb_in_keeps_what_an_edge_overwritten_while_marking_held() {
         "the parent, and the child"
     );
     assert_eq!(value_of(&mut heap, slots[1]), 7);
+    // Out of the frames, so that the heap drops (inside them, it leaks).
+    // SAFETY: no frames of an engine hold bits: the test's are slots.
+    unsafe { heap.leave_frames() };
 }
 
 /// A heap's `HeapAlive` is its alone, and cleared as it goes; dropped inside an engine's
 /// frames, it leaks: its objects stay where the engine's code reads them.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "leaks a heap on purpose: run alone with -Zmiri-ignore-leaks (`test.py miri` does)"
+)]
 fn a_heap_dropped_inside_frames_leaks() {
     let (_range, ty) = types(&[PAIR]);
     let heap = Heap::new(crate::verified());

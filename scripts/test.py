@@ -149,20 +149,24 @@ def cmd_verus(args: argparse.Namespace) -> int:
 # files are read from disk, which isolation forbids (the tests depend on
 # neither time nor randomness).
 MIRIFLAGS = "-Zmiri-strict-provenance -Zmiri-disable-isolation"
-# Leaks the heap's root table on purpose (a root outliving its heap), which
-# Miri's leak check reports: ignored under Miri, and run on its own here
-# with the leak check off.
-LEAKING_TEST = "heap::a_root_outliving_its_heap_is_caught"
+# Leak on purpose (a root outliving its heap, the heap's root table; a heap
+# dropped inside an engine's frames, all of it), which Miri's leak check
+# reports: ignored under Miri, and run on their own here with the leak
+# check off.
+LEAKING_TESTS = (
+    "heap::a_root_outliving_its_heap_is_caught",
+    "raw::a_heap_dropped_inside_frames_leaks",
+)
 
 
 def cmd_miri(args: argparse.Namespace) -> int:
     """`elise`'s unit and integration tests under Miri, in parallel with
     cargo-nextest (a process a test; `cargo install cargo-nextest`), on the
     nightly the fuzzer pins (`rustup +<it> component add miri`). Then the
-    one test that leaks on purpose, alone, with `-Zmiri-ignore-leaks`.
+    tests that leak on purpose, alone, with `-Zmiri-ignore-leaks`.
     Every test runs, even after one fails. `--partition I/N` runs only the
     I-th of N shares of the tests (nextest's `count:I/N`), for machines
-    that split the run between them: the leaking test goes with the
+    that split the run between them: the leaking tests go with the
     first. Arguments after the command go to nextest (a filter, say), and
     skip the second run. The slowest test takes about 40 minutes, the
     whole run a few hours of one thread. If Miri reports what looks like a
@@ -181,9 +185,9 @@ def cmd_miri(args: argparse.Namespace) -> int:
     status = subprocess.run(base + share + args.rest, cwd=ROOT, env=env).returncode
     if args.rest or (args.partition is not None and not args.partition.startswith("1/")):
         return status
-    leaking = ["--run-ignored", "all", "-E", f"test(={LEAKING_TEST})"]
+    leaking = ["--run-ignored", "all", "-E", " | ".join(f"test(={test})" for test in LEAKING_TESTS)]
     env["MIRIFLAGS"] = f"{MIRIFLAGS} -Zmiri-ignore-leaks"
-    print(f"--- {LEAKING_TEST}, with -Zmiri-ignore-leaks", flush=True)
+    print(f"--- {', '.join(LEAKING_TESTS)}, with -Zmiri-ignore-leaks", flush=True)
     leak_status = subprocess.run(base + leaking, cwd=ROOT, env=env).returncode
     return 1 if status or leak_status else 0
 
